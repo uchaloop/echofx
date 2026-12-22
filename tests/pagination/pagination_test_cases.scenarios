@@ -1,0 +1,73 @@
+Feature: List pagination and sorting
+
+  # TestRoutePagination
+  Scenario: Compute page bounds
+    Given the route uses a custom size parameter
+    When page 2 requests size 10
+    Then the service receives limit 10 and offset 10
+
+  # TestRoutePagination
+  Scenario: Enforce route limits
+    Given the local maximum offset is 15 and limit is 5
+    When the client requests page 4 then page 5
+    Then page 4 starts at offset 15 and page 5 fails
+
+  # TestRoutePagination
+  Scenario: Reject ambiguous bounds
+    Given an endpoint accepts list bounds
+    When the query repeats a parameter or leaves it empty
+    Then the response is HTTP 400
+
+  # TestPaginationConfiguration
+  Scenario: Reject inconsistent options
+    Given limits conflict or parameter names collide
+    When the app or a scoped handler applies the settings
+    Then configuration fails
+
+  # TestMultipleSort
+  Scenario: Preserve sort order
+    Given a filtered list supports multiple sort keys
+    When the client requests price:desc then id:asc
+    Then both terms reach the service in order with the filter and page bounds
+
+  # TestMultipleSort
+  Scenario: Reject invalid terms
+    Given a list accepts multiple sort keys
+    When one term is invalid
+    Then HTTP 400 is returned without calling the service
+
+  # TestIndependentSort
+  Scenario: Sort without pagination
+    Given a standalone sort has a default
+    When the client omits the key or requests price:desc
+    Then the service receives the default or explicit sort
+
+  # TestPaginationResponses
+  Scenario: Normalize nil lists
+    Given the service returns a nil slice
+    When default, raw or typed responses render the list
+    Then the list is an empty array with total when requested
+
+  # TestPaginationErrors
+  Scenario: Reject negative totals
+    Given a successful service returns a negative total
+    When the handler builds a page
+    Then it returns a negative total error
+
+  # TestPaginationErrors
+  Scenario: Prefer service errors
+    Given the service returns a negative total and an error
+    When the handler processes the result
+    Then the original error is preserved
+
+  # TestPairPagination
+  Scenario: Apply page bounds after two inputs
+    Given ID 7 and category 9 are bound
+    When page 3 requests limit 5
+    Then the service receives 7, 9, 5 and 10
+
+  # TestPairPagination
+  Scenario: Pass a literal offset after two inputs
+    Given ID 7 and category 9 are bound
+    When offset 3 requests limit 5
+    Then the service receives 7, 9, 5 and 3

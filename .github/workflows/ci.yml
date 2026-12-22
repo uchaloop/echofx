@@ -1,0 +1,88 @@
+name: CI
+
+on:
+  push:
+    branches: [main, 'release/**']
+  pull_request:
+    branches: [main, 'release/**']
+  workflow_dispatch:
+  workflow_call:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' || github.ref_type == 'branch' }}
+
+env:
+  GOWORK: 'off'
+  GOTOOLCHAIN: local
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+
+      - uses: actions/setup-go@v7.1.0
+        with:
+          go-version: '1.27.5'
+          cache-dependency-path: go.sum
+
+      - name: Check formatting
+        run: |
+          unformatted=$(gofmt -l .)
+          if [ -n "$unformatted" ]; then
+            echo "$unformatted"
+            exit 1
+          fi
+
+      - name: Check Go directives
+        env:
+          DEPENDABOT_PR: ${{ github.event_name == 'pull_request' && github.event.pull_request.user.login == 'dependabot[bot]' }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          for file in go.mod; do
+            module=$(go mod edit -json "$file")
+            if jq -e 'has("Toolchain")' <<< "$module" >/dev/null; then
+              echo "::error file=$file::Remove the toolchain directive from this library module."
+              exit 1
+            fi
+
+            if [ "$DEPENDABOT_PR" = true ]; then
+              git show "$BASE_SHA:$file" > "$RUNNER_TEMP/base.mod"
+              before=$(go mod edit -json "$RUNNER_TEMP/base.mod" | jq -er '.Go')
+              after=$(jq -er '.Go' <<< "$module")
+              if [ "$before" != "$after" ]; then
+                echo "::error file=$file::Dependabot changed the minimum Go version from $before to $after."
+                exit 1
+              fi
+            fi
+          done
+
+      - name: Check module files
+        run: go mod tidy -diff
+
+      - name: Build
+        run: go build ./...
+
+      - name: Vet
+        run: go vet ./...
+
+      - name: Install Staticcheck
+        run: go install honnef.co/go/tools/cmd/staticcheck@v0.8.2
+
+      - name: Staticcheck
+        run: staticcheck ./...
+
+      - name: Test
+        run: go test -count=1 -race -cover -timeout=3m ./...

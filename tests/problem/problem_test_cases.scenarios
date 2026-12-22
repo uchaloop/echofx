@@ -1,0 +1,225 @@
+Feature: Problem Details and HTTP error mapping
+
+  # TestProblemHeaderPrecedence
+  Scenario: Apply explicit problem headers before serialization
+    Given a response with an old encoding, disposition and length
+    And a problem specifying identity encoding, inline disposition, a challenge, a content type and a length
+    When the handler writes the unauthorized problem
+    Then the response retains the explicit encoding, disposition and challenge
+    And the handler sets the problem JSON type and leaves the length to the HTTP writer
+
+  # TestProblemHTTP
+  Scenario Outline: Discard a stale length over HTTP/1.1 and HTTP/2
+    Given a Content-Length of <length> from <source>
+    When the handler returns a bad request problem
+    Then the client reads the complete JSON document with its code and field error
+    And any declared length matches the bytes received
+    And the request ID, Vary origin and Retry-After survive
+
+    Examples:
+      | length | source         |
+      | 0      | prior response |
+      | 1      | prior response |
+      | 1000   | prior response |
+      | 1      | Problem.Header |
+
+  # TestProblemHTTP
+  Scenario: Replace stale representation headers over HTTP/1.1 and HTTP/2
+    Given a response marked as a gzip attachment
+    When the handler writes an uncompressed JSON problem
+    Then the response carries neither the encoding nor the disposition
+
+  # TestProblemHTTP
+  Scenario: Return only problem headers for HEAD over HTTP/1.1 and HTTP/2
+    Given a HEAD request with a stale response length, encoding and disposition
+    When the handler writes a bad request problem
+    Then the client receives the problem content type and Retry-After
+    And the body is empty and all three stale headers are absent
+
+  # TestProblemHTTP
+  Scenario: Handle errors inside and outside Echo gzip over HTTP/1.1 and HTTP/2
+    Given a client explicitly accepting gzip and a stale response length
+    When the error reaches Echo after gzip middleware returns
+    Then the client receives an uncompressed problem
+    When the error handler runs inside gzip middleware
+    Then the client decompresses the complete problem and any declared length matches the compressed bytes
+
+  # TestProblemHTTP
+  Scenario: Recover from a serializer failure over HTTP/1.1 and HTTP/2
+    Given a serializer setting a length and failing before writing
+    When the handler falls back to an internal server error
+    Then the client reads an empty 500 response without Retry-After or Content-Type
+
+  # TestProblemResponseBoundary
+  Scenario: Preserve a committed response
+    Given a handler has already sent a successful response
+    When the handler returns an error
+    Then the client receives the original status and body
+
+  # TestNativeProblemFallback
+  Scenario: Resolve a native problem provider through a custom As method
+    Given an error exposing its provider only through As for echo.ProblemErrorer
+    When Echo handles the error
+    Then the response preserves the public conflict details and omits the private cause
+
+  # TestProblems
+  Scenario: Map request and domain failures
+    Given the app defines a missing order rule
+    When a valid lookup fails
+    Then the client receives 404 with order_missing
+
+  # TestProblems
+  Scenario: Return native HTTP statuses
+    Given request parsing fails
+    When the app handles malformed, unsupported or oversized input
+    Then the response uses 400, 415 or 413 respectively
+
+  # TestProblemScopes
+  Scenario: Scope domain mappings
+    Given the app and a route group map the same failure
+    When requests reach each scope
+    Then the app returns 404 and the group returns 409
+
+  # TestErrorHandlerCalledOnce
+  Scenario: Use the configured error handler
+    Given Echo has a custom handler and invalid mapping rules
+    When a request fails
+    Then the custom handler runs exactly once
+
+  # TestWrappedDomainError
+  Scenario: Match wrapped causes
+    Given the first matching rule challenges expired credentials
+    When GET or HEAD returns a wrapped expiration error
+    Then the response is 401 with a Bearer challenge
+
+  # TestInputTypeMessages
+  Scenario: Describe type errors
+    Given a request value has the wrong type
+    When query or body binding fails
+    Then the response reports the corresponding input error
+
+  # TestModelValidationHTTP
+  Scenario: Expose model violations
+    Given a bound model rejects its input
+    When HTTP validation fails
+    Then the response identifies the invalid input
+
+  # TestNativeProblemFallback
+  Scenario: Use native providers
+    Given a wrapped error supplies an Echo problem
+    When no explicit rule matches
+    Then the handler uses the native problem
+
+  # TestNativeProblemFallback
+  Scenario: Reject invalid native problems
+    Given a provider returns nil or an invalid status
+    When the handler maps the error
+    Then the response hides private details
+
+  # TestExplicitProblemPriority
+  Scenario: Keep explicit problems
+    Given local and global rules match a wrapped cause
+    When the route returns an explicit 422 problem
+    Then the response and request log retain 422
+
+  # TestInputRulesCanBeOverridden
+  Scenario: Override default input mapping
+    Given the application supplies validation, binding and syntax rules
+    When the corresponding input fails
+    Then the configured rule selects the problem code
+
+  # TestQueryProblemDetails
+  Scenario: Hide rejected query values
+    Given a query contains a private invalid value
+    When pagination, sort or cursor parsing fails
+    Then the response identifies the parameter without exposing the value
+
+  # TestProblemResponseBoundary
+  Scenario: Keep HEAD body empty
+    Given an authentication error carries a challenge
+    When a HEAD request fails
+    Then the response keeps the challenge without a body
+
+  # TestMapperUsesFirstMatch
+  Scenario: Preserve declaration order
+    Given two rules match
+    When the mapper handles the error
+    Then the first rule returns 404 with specific_not_found
+
+  # TestMapperMatchesTypedErrorAndBuildsValidationProblem
+  Scenario: Match an error type
+    Given a typed error identifies name
+    When the mapper applies the validation rule
+    Then the result is 422 with validation_error and the name field
+
+  # TestMapperHidesUnknownError
+  Scenario: Hide unknown errors
+    Given an error has private details
+    When no rule matches
+    Then the result is a safe 500
+
+  # TestMapKnownDistinguishesExplicitRuleFromFallback
+  Scenario: Detect unmatched errors
+    Given no explicit rule applies
+    When MapKnown runs
+    Then it returns a zero problem and false
+
+  # TestMapperFallsBackWhenDynamicRuleReturnsInvalidProblem
+  Scenario: Handle invalid dynamic output
+    Given a dynamic rule matches
+    When it produces an invalid problem
+    Then the mapper falls back to 500
+
+  # TestMakeMapperRejectsInvalidRules
+  Scenario: Validate rules early
+    Given a rule is invalid
+    When MakeMapper runs
+    Then construction fails
+
+  # TestProblemOwnsCopyOfRuleErrors
+  Scenario: Isolate validation details
+    Given a rule supplies field errors
+    When the caller edits the source slice after mapping
+    Then the mapped path remains name
+
+  # TestStatusRules
+  Scenario: Map wrapped sentinels
+    Given a rule specifies 400, 403, 404, 409 or 422
+    When the mapper receives a wrapped sentinel for /orders with a private query
+    Then the result keeps the code, status title and path without detail or query
+
+  # TestStatusRules
+  Scenario: Match identity
+    Given a rule targets a sentinel
+    When MapKnown receives another error with identical text
+    Then the rule does not match
+
+  # TestProblemMapsTransportProblemAndPreservesCause
+  Scenario: Preserve the cause
+    Given a transport problem describes an invalid size
+    When the problem is mapped
+    Then the 422 field detail and wrapped cause remain available
+
+  # TestProblemOwnsResponseData
+  Scenario: Copy response data
+    Given a problem includes headers and field errors
+    When a caller changes a copy
+    Then the original data remains intact
+
+  # TestProblemWrap
+  Scenario: Replace the cause
+    Given a problem already wraps an error
+    When Wrap receives a replacement or nil
+    Then the returned problem uses the new cause independently
+
+  # TestConcurrentProblemMapper
+  Scenario: Separate concurrent results
+    Given requests share a mapper
+    When callers map errors concurrently
+    Then each result retains its own response data
+
+  # TestProblemResponseBoundary
+  Scenario: Preserve a nonstandard error status
+    Given an Echo error with status 599 and a private message
+    When the server writes the response
+    Then the client receives 599 without the private message
