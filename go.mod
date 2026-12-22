@@ -4,7 +4,7 @@ go 1.27.0
 
 require (
 	github.com/go-playground/locales v0.14.1
-	github.com/go-playground/universal-translator v0.18.1
+	github.com/go-playground/universal-translator v0.18.2
 	github.com/go-playground/validator/v10 v10.27.0
 	github.com/labstack/echo/v5 v5.5.0
 	github.com/uchaloop/validate v1.0.0
