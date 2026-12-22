@@ -484,9 +484,9 @@ func TestNativeMapBinding(t *testing.T) {
 		body   string
 		status int
 	}{
-		{"", "", http.StatusBadRequest},
-		{echo.MIMEApplicationForm, "id=1", http.StatusBadRequest},
-		{"Application/JSON", `{"id":2}`, http.StatusOK},
+		{status: http.StatusBadRequest},
+		{media: echo.MIMEApplicationForm, body: "id=1", status: http.StatusBadRequest},
+		{media: "Application/JSON", body: `{"id":2}`, status: http.StatusOK},
 	}
 
 	for _, tt := range tests {

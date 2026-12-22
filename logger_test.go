@@ -44,7 +44,9 @@ func loggedServer(t *testing.T, logger *zap.Logger, opts ...fx.Option) *http.Ser
 		),
 
 		echofx.Module,
-		fx.Options(opts...),
+		fx.Options(
+			opts...,
+		),
 
 		fx.Populate(
 			&server,
@@ -77,12 +79,13 @@ func TestHTTPErrorLogs(t *testing.T) {
 	errPrivate := sliceError{"private failure"}
 
 	tests := []struct {
-		name     string
-		handle   echo.HandlerFunc
-		status   int
-		calls    int
-		messages int
-		isPanic  bool
+		name      string
+		handle    echo.HandlerFunc
+		status    int
+		calls     int
+		messages  int
+		isPanic   bool
+		wantError string
 	}{
 		{
 			name:     "wrapped",
@@ -93,7 +96,8 @@ func TestHTTPErrorLogs(t *testing.T) {
 			isPanic:  false,
 		},
 		{
-			name: "wrapped problem",
+			name:      "wrapped problem",
+			wantError: errPrivate.Error(),
 			handle: func(*echo.Context) error {
 				return problem.Make(http.StatusServiceUnavailable, "service_busy").Wrap(errPrivate)
 			},
@@ -238,7 +242,9 @@ func TestHTTPErrorLogs(t *testing.T) {
 			server := loggedServer(
 				t,
 				zap.New(core),
-				fx.Supply([]problem.Rule{rule}),
+				fx.Supply(
+					[]problem.Rule{rule},
+				),
 			)
 			e := serverEcho(t, server)
 			e.Use(
@@ -265,7 +271,7 @@ func TestHTTPErrorLogs(t *testing.T) {
 					fields["http.request.id"] != w.Header().Get(echo.HeaderXRequestID) || fields["error"] == nil {
 					t.Fatal(entry, fields)
 				}
-				if tt.name == "wrapped problem" && fields["error"] != errPrivate.Error() {
+				if len(tt.wantError) != 0 && fields["error"] != tt.wantError {
 					t.Fatal(fields)
 				}
 				if _, ok := fields["panic.stacktrace"]; ok != (tt.isPanic && i == tt.messages-1) {
@@ -315,8 +321,10 @@ func TestProblemWriteFailures(t *testing.T) {
 			server := loggedServer(
 				t,
 				zap.New(core),
-				fx.Supply(echo.Config{JSONSerializer: tt.serializer}),
-				fx.Supply([]problem.Rule{rule}),
+				fx.Supply(
+					echo.Config{JSONSerializer: tt.serializer},
+					[]problem.Rule{rule},
+				),
 			)
 			e := serverEcho(t, server)
 			e.GET(
@@ -355,7 +363,13 @@ func TestHTTPLoggerPriority(t *testing.T) {
 	core, logs := observer.New(zap.DebugLevel)
 	logger := zap.New(core, zap.AddCaller(), zap.AddStacktrace(zap.ErrorLevel))
 	custom := slog.New(slog.NewJSONHandler(&output, nil))
-	server := loggedServer(t, logger, fx.Supply(echo.Config{Logger: custom}))
+	server := loggedServer(
+		t,
+		logger,
+		fx.Supply(
+			echo.Config{Logger: custom},
+		),
+	)
 	e := serverEcho(t, server)
 	if e.Logger != custom {
 		t.Fatal("custom logger replaced")
@@ -426,7 +440,14 @@ func TestConcurrentHTTPErrorState(t *testing.T) {
 
 		return problem.Problem{}, false
 	})
-	e := serverEcho(t, loggedServer(t, zap.New(core), fx.Supply([]problem.Rule{rule})))
+	server := loggedServer(
+		t,
+		zap.New(core),
+		fx.Supply(
+			[]problem.Rule{rule},
+		),
+	)
+	e := serverEcho(t, server)
 	e.HEAD(
 		"/",
 		func(c *echo.Context) error {

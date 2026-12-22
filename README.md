@@ -224,6 +224,8 @@ Application rules run before the built-in mappings. With default validation and 
 | Body validation failure | 422 |
 | Unclassified application failure | 500 |
 
+Clients should use the HTTP status and the problem's `code` when present to decide how to handle a failure. For validation errors, use `errors[].path` to locate the field and `errors[].code` when present to identify the failed rule. Treat `errors[].message` as human-readable text. Its wording can change when the application overrides a translation or updates the validator.
+
 Echo selects the decoder by Content-Type. Its default JSON decoder ignores unknown fields. Use validation tags for required fields and route middleware for media type restrictions. To change decoding, supply `echo.Config.JSONSerializer`. A custom `echo.Config.HTTPErrorHandler` takes over error mapping and logging, bypassing the supplied rules.
 
 An optional Fx `*zap.Logger` supplies HTTP logging unless `echo.Config.Logger` is set.

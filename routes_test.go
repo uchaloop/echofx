@@ -44,6 +44,7 @@ func makeOrderSort(field sortBy, isDesc bool) orderSort {
 
 func makeApp(t testing.TB, opts ...echofx.HandlerOption) (*echo.Echo, *echofx.Handler) {
 	t.Helper()
+
 	return configuredApp(t, echofx.Params{}, opts...)
 }
 
