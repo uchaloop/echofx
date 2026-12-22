@@ -1,0 +1,43 @@
+Feature: HTTP error logging
+
+  # TestHTTPErrorLogs
+  Scenario: Protect private error details
+    Given a request fails during error handling
+    When the server logs the failure
+    Then the log omits private values
+
+  # TestHTTPErrorLogs
+  Scenario: Record recovered panics
+    Given a handler panics
+    When recovery reports the error
+    Then the log includes stack information
+
+  # TestProblemWriteFailures
+  Scenario: Recover before the first write
+    Given problem serialization fails before committing headers
+    When the handler finishes
+    Then the response is an empty 500 without stale problem headers
+
+  # TestProblemWriteFailures
+  Scenario: Keep a partial response
+    Given a writer commits HTTP 401 and three bytes
+    When the next write fails
+    Then the original response remains and the log records the write error
+
+  # TestHTTPLoggerPriority
+  Scenario: Respect Echo configuration
+    Given both a custom Echo logger and zap are available
+    When Echo emits a log
+    Then the custom logger takes precedence
+
+  # TestSharedHTTPSampler
+  Scenario: Share sampling across requests
+    Given the HTTP logger uses sampling
+    When requests repeat the same failure
+    Then only one log entry is recorded
+
+  # TestConcurrentHTTPErrorState
+  Scenario: Isolate concurrent errors
+    Given HEAD requests fail concurrently
+    When the handler maps their errors
+    Then each request produces one mapping, one log and an empty 500 response

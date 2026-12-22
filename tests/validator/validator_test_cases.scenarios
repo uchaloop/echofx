@@ -1,0 +1,67 @@
+Feature: Request validation
+
+  # TestValidatorUsesNativeTranslations
+  Scenario: Translate built-in rules
+    Given a field violates a standard rule
+    When validation runs
+    Then the message uses the native English translation
+
+  # TestValidatorReportsRequestPaths
+  Scenario: Identify request fields
+    Given tagged fields fail validation
+    When the validator reports invalid fields
+    Then paths identify the external request names
+
+  # TestValidatorNotBlankFollowsNativeImplementation
+  Scenario: Follow native notblank semantics
+    Given inputs include separators and zero values
+    When notblank runs
+    Then the result agrees with the native implementation
+
+  # TestValidatorHidesInternalsOfUntranslatedTag
+  Scenario: Hide untranslated internals
+    Given a custom rule lacks a translation
+    When the field fails validation
+    Then the public message omits internal implementation details
+
+  # TestValidatorAcceptsApplicationTranslations
+  Scenario: Use application messages
+    Given a custom translation is registered
+    When its rule fails
+    Then the validator returns the application message
+
+  # TestValidationNamespaces
+  Scenario: Normalize namespaces
+    Given anonymous or generic models contain invalid fields
+    When the validator builds paths
+    Then paths omit the root type
+
+  # TestCollectionCustomRule
+  Scenario: Apply custom rules to collection items
+    Given customname accepts only ok
+    When slices containing ok and bad are validated separately
+    Then only the second validation fails
+
+  # TestModelValidation
+  Scenario: Validate tags first
+    Given a model has field tags and a Validate method
+    When a field fails its tag
+    Then model validation is skipped
+
+  # TestModelValidation
+  Scenario: Support pointer receivers
+    Given a model validates through a pointer receiver
+    When validation receives a value, pointer or array
+    Then the model cause is preserved with indexes for array elements
+
+  # TestValidationErrorMessage
+  Scenario: Read a nil validation error
+    Given the error pointer is nil
+    When the caller inspects it
+    Then the message is validation failed with zero status and no fields or cause
+
+  # TestValidationErrorMessage
+  Scenario: Protect collected errors
+    Given two models fail validation
+    When the caller edits the returned fields
+    Then the message counts two failures and the original first path remains [0]

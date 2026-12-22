@@ -1,0 +1,73 @@
+Feature: Route registration and execution
+
+  # TestRegistrationPanics
+  Scenario: Fail at route registration
+    Given a chain has duplicate bodies, invalid Location options or nil callbacks
+    When the route is built
+    Then registration panics before any request
+
+  # TestCombinedInputs
+  Scenario: Keep sources separate
+    Given a route combines two input sources
+    When the client supplies distinct values
+    Then the service receives them in declaration order
+
+  # TestCombinedInputs
+  Scenario: Stop on binding errors
+    Given a combined route has an invalid input
+    When binding fails
+    Then the service and response writer are skipped
+
+  # TestPairStopsAtFirstFailure
+  Scenario: Short circuit a pair
+    Given the first binder fails
+    When the pair executes
+    Then the second binder is skipped
+
+  # TestEmptyChain
+  Scenario: Run commands with inputs
+    Given a command accepts one or two inputs
+    When binding succeeds
+    Then the command receives its arguments and returns the configured empty response
+
+  # TestNoInputCommands
+  Scenario: Run commands without inputs
+    Given a POST command needs no arguments
+    When the command succeeds
+    Then it runs once and returns an empty 202 or 204
+
+  # TestNoInputCommands
+  Scenario: Propagate a command failure
+    Given a command returns an Echo conflict
+    When the client sends a POST
+    Then the command runs once and the response is 409
+
+  # TestPairAccepted
+  Scenario: Build Location from the result
+    Given the body names batch with ID 8
+    When the client posts to /7
+    Then HTTP 202 contains batch with ID 7 and Location /jobs/7
+
+  # TestRoutes
+  Scenario: Keep path identity on update
+    Given an update targets ID 7
+    When the body contains ID 9
+    Then the service uses the path identity
+
+  # TestRoutes
+  Scenario: Check JSON boundaries
+    Given an endpoint accepts JSON
+    When the body has extra fields or a second JSON value
+    Then extra fields are ignored and a second value is rejected
+
+  # TestParallelRoutes
+  Scenario: Isolate route arguments
+    Given requests target several IDs
+    When clients call the same route concurrently
+    Then each response contains its own ID
+
+  # TestTerminals
+  Scenario: Dispatch terminal handlers
+    Given routes return data, locations or empty responses
+    When the client calls each route
+    Then the status, body and Location follow the selected terminal

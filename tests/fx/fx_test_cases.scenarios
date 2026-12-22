@@ -1,0 +1,93 @@
+Feature: HTTP server lifecycle in Fx
+
+  # TestServer
+  Scenario: Reject reuse after shutdown
+    Given a running HTTP server serving ping and application routes
+    When the application stops and starts again
+    Then Start returns http.ErrServerClosed
+
+  # TestServer
+  Scenario: Retry a failed listen
+    Given a second application failed to listen on the first server's address
+    When the first server stops and the second application retries
+    Then the second server answers GET /ping with HTTP 204
+
+  # TestServerRestartAfterRollback
+  Scenario: Reject reuse after rollback
+    Given HTTP starts before a failing hook
+    When Fx rolls back the application and the caller retries Start
+    Then the first start reports the hook failure and the retry returns http.ErrServerClosed
+
+  # TestServerActiveRequest
+  Scenario: Drain an active request
+    Given an HTTP handler waits for shutdown to begin
+    When Fx stops the application
+    Then the client receives HTTP 204 and Stop succeeds
+
+  # TestServerActiveRequest
+  Scenario: Close an active connection at the HTTP shutdown deadline
+    Given an HTTP handler waits for request cancellation
+    When the HTTP shutdown deadline expires before the Fx deadline
+    Then Stop reports context.DeadlineExceeded
+    And the request context is canceled and the client reports an error
+
+  # TestPingRegistrationError
+  Scenario: Reject the internal route during MakeApp
+    Given OnAddRoute rejects GET /ping
+    When MakeApp builds the router
+    Then both results are nil and errors.Is matches the rejection
+
+  # TestPingRegistrationError
+  Scenario: Reject the internal route during Fx initialization
+    Given Fx supplies an Echo configuration that rejects GET /ping
+    When Fx constructs and starts the application
+    Then errors.Is matches the rejection in both App.Err and Start
+
+  # TestPingRouteConflict
+  Scenario: Preserve the existing route when overwrites are disabled
+    Given a router with GET /ping returning 202 and overwrites disabled
+    When MakeApp registers GET /ping
+    Then both results are nil and Echo reports an AddRouteError for GET /ping
+    And the original route still returns 202 without a body
+
+  # TestPingRouteConflict
+  Scenario: Replace the existing route when overwrites are enabled
+    Given a router with GET /ping returning 202 and overwrites enabled
+    When MakeApp registers GET /ping
+    Then the new application returns 204 without a body
+
+  # TestModuleLifecycleOrder
+  Scenario: Keep dependencies available
+    Given the HTTP module depends on another component
+    When Fx starts and stops the app
+    Then the dependency starts first and stops last
+
+  # TestHandlerScopes
+  Scenario: Isolate handler settings
+    Given versioned modules configure private handlers
+    When clients request items and lists
+    Then each version uses its own response and pagination settings
+
+  # TestConfigureHandlerError
+  Scenario: Report invalid handler options
+    Given a module configures invalid options
+    When Fx resolves the handler
+    Then app construction reports the configuration error
+
+  # TestServerWithoutHandler
+  Scenario: Avoid resolving unused handlers
+    Given the server has no handler consumer
+    When Fx constructs the server
+    Then the handler decorator remains unused
+
+  # TestServeFailureReachesStop
+  Scenario: Propagate listener failure
+    Given a running listener closes unexpectedly
+    When Fx stops the server
+    Then the stop error retains the listener failure
+
+  # TestServeFailureDuringShutdownTimeout
+  Scenario: Keep both shutdown errors
+    Given a request remains active after listener failure
+    When the shutdown deadline expires
+    Then the error matches both net.ErrClosed and context.DeadlineExceeded

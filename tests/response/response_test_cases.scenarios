@@ -1,0 +1,37 @@
+Feature: Response selection and headers
+
+  # TestResponseDefaults
+  Scenario: Use standard envelopes
+    Given routes use default and raw formats
+    When the client requests data and paginated results
+    Then each response uses the configured envelope and empty lists serialize as arrays
+
+  # TestResponseSelection
+  Scenario: Prefer exact writers
+    Given exact and fallback writers are configured
+    When a matching result, page or cursor is returned
+    Then the matching writer handles the response
+
+  # TestResponseInheritance
+  Scenario: Scope writer overrides
+    Given a child handler changes or resets its response options
+    When both parent and child serve requests
+    Then the child follows its last override and the parent retains its settings
+
+  # TestLocationOnSerializationFailure
+  Scenario: Remove a failed resource location
+    Given serialization fails before commit
+    When the handler prepares the error response
+    Then the 500 response has no Location
+
+  # TestLocationOnWriteFailure
+  Scenario: Restore headers before commit
+    Given Created or Accepted sets Location
+    When the writer fails or panics before commit
+    Then the original Location is restored or the new one removed
+
+  # TestLocationOnWriteFailure
+  Scenario: Keep committed headers
+    Given a response has committed Location
+    When the writer fails afterwards
+    Then Location remains unchanged

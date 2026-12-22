@@ -1,0 +1,61 @@
+Feature: Cursor pagination
+
+  # TestCursorParseError
+  Scenario: Preserve cursor parse failures
+    Given the route expects a numeric cursor
+    When the query supplies malformed text
+    Then BindError identifies the cursor and retains strconv.ErrSyntax without a service call
+
+  # TestCursorTextConversion
+  Scenario: Decode escaped cursor text
+    Given a cursor supports text conversion
+    When the client sends a%2Bb%2F%3D
+    Then the response contains next equal to out-a+b/=
+
+  # TestCursorRoundTrip
+  Scenario: Continue a sorted list
+    Given the route uses a custom codec and multiple sort terms
+    When the client escapes the returned 8+2/= token and requests the next list
+    Then the continuation succeeds and returns an empty next token
+
+  # TestCursorRoundTrip
+  Scenario: Reject ambiguous tokens
+    Given the route uses after
+    When the token is empty or repeated
+    Then the response is HTTP 400
+
+  # TestSortedCursor
+  Scenario: Combine a filter and sort
+    Given the route accepts one sort term
+    When name=abc and sort=id:desc accompany cursor 7 and limit 9
+    Then the response contains 7 and 9
+
+  # TestSortedCursor
+  Scenario: Enforce a single sort
+    Given only one term is allowed
+    When the query repeats sort
+    Then the response is HTTP 400
+
+  # TestCursorEncoderFailure
+  Scenario: Hide encoding errors
+    Given the continuation encoder fails
+    When the service returns a next token
+    Then the client receives a safe 500 response
+
+  # TestNativeCursorContinuation
+  Scenario: Reject unusable continuations
+    Given another list is available
+    When the next string or named string is empty
+    Then the response is HTTP 500
+
+  # TestNativeCursorContinuation
+  Scenario: Preserve numeric zero
+    Given the next cursor is zero
+    When another list is available
+    Then next is 0 and isNextAvailable is true
+
+  # TestNativeCursorContinuation
+  Scenario: End the list
+    Given there are no remaining items
+    When the service returns a nil slice and no continuation
+    Then list is empty and isNextAvailable is false

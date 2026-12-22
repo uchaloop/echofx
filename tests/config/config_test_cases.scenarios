@@ -1,0 +1,44 @@
+Feature: HTTP configuration validation and pagination overrides
+
+  # TestConfigValidationErrors
+  Scenario: Collect independent HTTP errors and stop at the first pagination error
+    Given five negative timeouts and conflicting pagination bounds
+    When Validate and MakeApp check the configuration
+    Then both report the five HTTP errors followed by the MaxLimit error
+    And Validate leaves the original configuration unchanged
+
+  # TestConfigDefaults
+  Scenario: Apply defaults only when resolving configuration
+    Given a zero Config
+    When Validate succeeds without modifying the configuration
+    And the server resolves the configuration
+    Then it uses the default address, timeouts and pagination settings
+
+  # TestPaginationInheritance
+  Scenario: Narrow page limits while preserving inherited settings
+    Given a custom page key, a maximum offset of 500 and a global maximum limit of 10
+    When a local handler sets its minimum limit to 2 and maximum limit to 5
+    Then its default limit becomes 5 and the global default remains 10
+    And it inherits the query keys and maximum offset
+    And invalid bounds, offsets and query keys report pagination errors without changing the handler
+
+  # TestInvalidSettings
+  Scenario: Reject invalid configuration
+    Given a negative read timeout, negative offset cap or excessive default limit
+    When each configuration is validated separately
+    Then each error identifies the invalid setting
+
+  # TestPaginationOptions
+  Scenario: Apply pagination, sorting and response options to routes
+    Given a default limit of 5, a maximum limit of 10 and a maximum offset of 15
+    When the registered routes receive offset, page and cursor requests
+    Then the responses include the expected total, page bounds and cursor values
+    And page 5 exceeds the offset cap and returns HTTP 400
+
+  # TestNativeDependencies
+  Scenario: Resolve native dependencies across Fx scopes
+    Given a sibling module supplying an Echo validator and two matching error rules
+    When the dependencies are shared
+    Then the server uses that validator and the first rule
+    When the dependencies are private
+    Then the server uses its defaults

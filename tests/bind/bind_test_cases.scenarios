@@ -1,0 +1,112 @@
+Feature: Echo binding
+
+  # TestBindQueryEmptyValues
+  Scenario: Ignore empty query value slices
+    Given an ID query key with no values
+    When BindQuery binds the filter
+    Then the ID keeps its zero value
+
+  # TestNativeMapBinding
+  Scenario: Respect Echo map binding rules
+    Given a map with integer values
+    When Echo binds query, form and JSON requests
+    Then query and form binding return 400 and JSON supplies the integer
+
+  # TestBodySerializer
+  Scenario: Use the Echo JSON serializer
+    Given an explicit serializer in echo.Config
+    When Body decodes an integer
+    Then the serializer runs once and the handler returns the integer
+
+  # TestJSONValues
+  Scenario: Bind collections and scalars through Echo
+    Given a JSON list, map or integer
+    When Body binds the request
+    Then valid values reach the service and invalid list items produce indexed errors
+
+  # TestNullableJSON
+  Scenario: Preserve nullable input
+    Given a pointer input with a required pointer field
+    When Body receives JSON null or an object
+    Then null reaches the handler and a missing or null field fails validation
+    And a pointer to zero passes validation
+
+  # TestBindErrorDecoder
+  Scenario: Describe custom field formats without exposing the rejected value
+    Given a field with a pointer or value decoder, a named slice decoder or several decoding methods
+    When Echo rejects a query, path or header value
+    Then BindError reports HTTP 400 with the source, tagged name, type code and a generic format message
+    And errors.Is finds the original syntax error even when the decoder wraps a numeric parse error
+
+  # TestBindErrorDecoder
+  Scenario: Distinguish collection decoders from element decoders
+    Given a slice of pointers to custom IDs, plain integers or elements with only UnmarshalParams
+    When Echo rejects an element from a query, path or header
+    Then custom ID elements receive a generic format message
+    And plain integers and elements with only a collection decoder retain the integer message
+
+  # TestBindQuerySkipsPrivateField
+  Scenario: Skip private fields
+    Given two fields share the id tag
+    When the query contains id=42
+    Then only the exported field receives 42
+
+  # TestBindErrorParam
+  Scenario: Identify a rejected parameter
+    Given a query, path or header field has a unique tag
+    When numeric or boolean parsing fails
+    Then HTTP 400 identifies the parameter and preserves the syntax error
+
+  # TestBindErrorParam
+  Scenario: Avoid guessing between duplicate tags
+    Given multiple fields share a binding name
+    When conversion fails
+    Then the message describes an invalid format without choosing a type
+
+  # TestBindErrorLiteralTag
+  Scenario: Keep the full tag
+    Given the query tag is id,opt
+    When binding fails
+    Then the error keeps the literal tag name
+
+  # TestPathRules
+  Scenario: Validate path values
+    Given a route uses numeric bounds, enum or notblank rules
+    When a path value violates its rule
+    Then the request fails before service execution
+
+  # TestBindID
+  Scenario: Parse integer identifiers
+    Given a route binds a signed or unsigned ID
+    When the path contains a positive value within range
+    Then the binder returns the requested integer type
+
+  # TestBindID
+  Scenario: Reject invalid identifiers
+    Given a route requires a positive ID
+    When the value is zero or out of range
+    Then binding fails
+
+  # TestBindIDCustomDecoder
+  Scenario: Delegate ID conversion
+    Given the ID type implements a decoder
+    When the client supplies product, zero or bad
+    Then product resolves to 42 and the other values return HTTP 400
+
+  # TestPathErrorChain
+  Scenario: Preserve validation errors
+    Given a path requires a positive ID
+    When the client sends zero
+    Then the validation cause remains accessible and the service is skipped
+
+  # TestBindErrorMessage
+  Scenario: Handle absent binding causes
+    Given the binding error is nil or only specifies a header source
+    When its message and cause are read
+    Then the message identifies request or header values and the cause is nil
+
+  # TestBindErrorMessage
+  Scenario: Retain the query cause
+    Given id must be an integer
+    When the query contains id=bad
+    Then the message includes the query source and errors.Is finds strconv.ErrSyntax
