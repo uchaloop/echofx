@@ -98,12 +98,12 @@ func TestPaginationInheritance(t *testing.T) {
 		cfg  PaginationConfig
 		want string
 	}{
-		{PaginationConfig{MinLimit: -1}, "MinLimit"},
-		{PaginationConfig{MinLimit: 6}, "MaxLimit"},
-		{PaginationConfig{DefaultLimit: 6}, "DefaultLimit"},
-		{PaginationConfig{MaxOffset: -1}, "MaxOffset"},
-		{PaginationConfig{SortParam: "p"}, "duplicate query key"},
-		{PaginationConfig{PageParam: " p"}, "invalid query key"},
+		{cfg: PaginationConfig{MinLimit: -1}, want: "MinLimit"},
+		{cfg: PaginationConfig{MinLimit: 6}, want: "MaxLimit"},
+		{cfg: PaginationConfig{DefaultLimit: 6}, want: "DefaultLimit"},
+		{cfg: PaginationConfig{MaxOffset: -1}, want: "MaxOffset"},
+		{cfg: PaginationConfig{SortParam: "p"}, want: "duplicate query key"},
+		{cfg: PaginationConfig{PageParam: " p"}, want: "invalid query key"},
 	}
 
 	for _, tt := range tests {
@@ -122,9 +122,9 @@ func BenchmarkConfig(b *testing.B) {
 		name string
 		cfg  Config
 	}{
-		{"Defaults", Config{}},
-		{"Configured", Config{Address: ":9000", Pagination: PaginationConfig{MaxLimit: 10}}},
-		{"Invalid", Config{ReadTimeout: -1, Pagination: PaginationConfig{MaxOffset: -1}}},
+		{name: "Defaults"},
+		{name: "Configured", cfg: Config{Address: ":9000", Pagination: PaginationConfig{MaxLimit: 10}}},
+		{name: "Invalid", cfg: Config{ReadTimeout: -1, Pagination: PaginationConfig{MaxOffset: -1}}},
 	}
 
 	for _, tt := range tests {
@@ -152,17 +152,19 @@ func BenchmarkMakeApp(b *testing.B) {
 		b.Fatal(err)
 	}
 	shared.Echo.Validator = validator
-	for _, tt := range []struct {
-		name string
-		p    Params
+	tests := []struct {
+		name   string
+		params Params
 	}{
-		{"Default", Params{}},
-		{"SharedValidator", shared},
-	} {
+		{name: "Default"},
+		{name: "SharedValidator", params: shared},
+	}
+
+	for _, tt := range tests {
 		b.Run(tt.name, func(b *testing.B) {
 			b.ReportAllocs()
 			for b.Loop() {
-				if _, _, err := MakeApp(tt.p); err != nil {
+				if _, _, err := MakeApp(tt.params); err != nil {
 					b.Fatal(err)
 				}
 			}

@@ -721,7 +721,9 @@ func TestNativeDependencies(t *testing.T) {
 			fx.Module(
 				"transport",
 
-				fx.Supply(deps...),
+				fx.Supply(
+					deps...,
+				),
 			),
 
 			fx.Populate(

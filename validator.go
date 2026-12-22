@@ -132,8 +132,11 @@ func (v *Validator) GoPlayground() *validator.Validate {
 	return v.validate
 }
 
-// Translator returns the English translator for registering translations of
-// application-specific tags with GoPlayground().RegisterTranslation.
+// Translator returns the English translator for registering validation messages
+// with GoPlayground().RegisterTranslation.
+// In the RegisterTranslation callback, pass override=true to the translator's
+// Add method to replace an existing translation, including a built-in one.
+// Use override=false for new keys so duplicate registrations return an error.
 // Complete registration before serving concurrent requests.
 func (v *Validator) Translator() ut.Translator {
 	if v == nil {

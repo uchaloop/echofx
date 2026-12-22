@@ -278,56 +278,71 @@ func BenchmarkBindPath(b *testing.B) {
 		return id, nil
 	}
 
+	bindParams := func(c *echo.Context) (int64, error) {
+		p, err := echofx.BindPath[params](c)
+		if err != nil {
+			return 0, err
+		}
+
+		return p.ID, nil
+	}
+	getNamed := func(_ context.Context, id productID) (int64, error) {
+		return int64(id), nil
+	}
+	routes := []struct {
+		name           string
+		isPositiveOnly bool
+		build          func(*echofx.Handler) echo.HandlerFunc
+	}{
+		{name: "Native", build: func(*echofx.Handler) echo.HandlerFunc { return native }},
+		{name: "Plain", build: func(h *echofx.Handler) echo.HandlerFunc { return h.Custom(bindID).OK(get) }},
+		{
+			name:           "Function",
+			isPositiveOnly: true,
+			build:          func(h *echofx.Handler) echo.HandlerFunc { return h.Custom(positive).OK(get) },
+		},
+		{
+			name:           "Struct",
+			isPositiveOnly: true,
+			build:          func(h *echofx.Handler) echo.HandlerFunc { return h.Custom(bindParams).OK(get) },
+		},
+		{
+			name:           "BindID",
+			isPositiveOnly: true,
+			build:          func(h *echofx.Handler) echo.HandlerFunc { return h.Custom(echofx.BindID[int64]).OK(get) },
+		},
+		{
+			name:           "NamedID",
+			isPositiveOnly: true,
+			build: func(h *echofx.Handler) echo.HandlerFunc {
+				return h.Custom(echofx.BindID[productID]).OK(getNamed)
+			},
+		},
+	}
 	tests := []struct {
-		name   string
-		path   string
-		status int
+		name                    string
+		path                    string
+		status                  int
+		isPositiveCheckRequired bool
 	}{
 		{name: "Valid", path: "/12345", status: http.StatusOK},
-		{name: "Invalid", path: "/0", status: http.StatusBadRequest},
+		{name: "Invalid", path: "/0", status: http.StatusBadRequest, isPositiveCheckRequired: true},
 		{name: "Malformed", path: "/bad", status: http.StatusBadRequest},
-		{name: "Negative", path: "/-1", status: http.StatusBadRequest},
+		{name: "Negative", path: "/-1", status: http.StatusBadRequest, isPositiveCheckRequired: true},
 		{name: "Overflow", path: "/9223372036854775808", status: http.StatusBadRequest},
 	}
 
 	for _, tt := range tests {
 		var want string
 
-		for _, name := range []string{"Native", "Plain", "Function", "Struct", "BindID", "NamedID"} {
-			if (tt.name == "Invalid" || tt.name == "Negative") && (name == "Native" || name == "Plain") {
+		for _, route := range routes {
+			if tt.isPositiveCheckRequired && !route.isPositiveOnly {
 				continue
 			}
 
-			b.Run(tt.name+"/"+name, func(b *testing.B) {
+			b.Run(tt.name+"/"+route.name, func(b *testing.B) {
 				e, h := makeApp(b)
-
-				var route echo.HandlerFunc
-
-				switch name {
-				case "Native":
-					route = native
-				case "Plain":
-					route = h.Custom(bindID).OK(get)
-				case "Function":
-					route = h.Custom(positive).OK(get)
-				case "BindID":
-					route = h.Custom(echofx.BindID[int64]).OK(get)
-				case "NamedID":
-					route = h.Custom(echofx.BindID[productID]).OK(func(_ context.Context, id productID) (int64, error) {
-						return int64(id), nil
-					})
-				case "Struct":
-					route = h.Custom(func(c *echo.Context) (int64, error) {
-						p, err := echofx.BindPath[params](c)
-						if err != nil {
-							return 0, err
-						}
-
-						return p.ID, nil
-					}).OK(get)
-				}
-
-				e.GET("/:id", route)
+				e.GET("/:id", route.build(h))
 				r := httptest.NewRequest(http.MethodGet, tt.path, nil)
 				w := httptest.NewRecorder()
 				e.ServeHTTP(w, r)
@@ -354,61 +369,67 @@ func BenchmarkListResponse(b *testing.B) {
 		Price int64  `json:"price"`
 	}
 
+	page := func(h *echofx.Handler, items []product) echo.HandlerFunc {
+		return h.Page().OKWithTotal(func(context.Context, int64, int64) ([]product, int64, error) {
+			return items, 200, nil
+		})
+	}
+	offset := func(h *echofx.Handler, items []product) echo.HandlerFunc {
+		return h.Offset().OKWithTotal(func(context.Context, int64, int64) ([]product, int64, error) {
+			return items, 200, nil
+		})
+	}
+	cursor := func(h *echofx.Handler, items []product) echo.HandlerFunc {
+		return h.Cursor[int64]().OK(func(context.Context, int64, int64) ([]product, int64, bool, error) {
+			return items, 123, true, nil
+		})
+	}
 	tests := []struct {
-		name string
-		size int
+		name  string
+		size  int
+		build func(*echofx.Handler, []product) echo.HandlerFunc
 	}{
-		{name: "Page1", size: 1},
-		{name: "Offset1", size: 1},
-		{name: "Cursor1", size: 1},
-		{name: "Page20", size: 20},
+		{name: "Page1", size: 1, build: page},
+		{name: "Offset1", size: 1, build: offset},
+		{name: "Cursor1", size: 1, build: cursor},
+		{name: "Page20", size: 20, build: page},
+	}
+	formats := []struct {
+		name  string
+		opts  []echofx.HandlerOption
+		isRaw bool
+	}{
+		{name: "Default"},
+		{
+			name: "Exact",
+			opts: []echofx.HandlerOption{
+				echofx.WithResponseFor(wrap[echofx.PageList[product]]),
+				echofx.WithResponseFor(wrap[echofx.CursorList[product, int64]]),
+			},
+		},
+		{name: "Any", opts: []echofx.HandlerOption{echofx.WithResponse(respond)}},
+		{name: "Raw", opts: []echofx.HandlerOption{echofx.WithRawResponse()}, isRaw: true},
 	}
 
 	for _, tt := range tests {
 		items := make([]product, tt.size)
-
 		for index := range items {
 			items[index] = product{ID: int64(index + 1), Name: "Keyboard", Price: 125000}
 		}
 
-		list := func(context.Context, int64, int64) ([]product, int64, error) { return items, 200, nil }
-		cursor := func(context.Context, int64, int64) ([]product, int64, bool, error) { return items, 123, true, nil }
-
 		var want string
 
-		for _, mode := range []string{"Default", "Exact", "Any", "Raw"} {
-			b.Run(tt.name+"/"+mode, func(b *testing.B) {
-				var opts []echofx.HandlerOption
-
-				switch mode {
-				case "Exact":
-					opts = []echofx.HandlerOption{
-						echofx.WithResponseFor(wrap[echofx.PageList[product]]),
-						echofx.WithResponseFor(wrap[echofx.CursorList[product, int64]]),
-					}
-				case "Any":
-					opts = []echofx.HandlerOption{echofx.WithResponse(respond)}
-				case "Raw":
-					opts = []echofx.HandlerOption{echofx.WithRawResponse()}
-				}
-
-				e, h := makeApp(b, opts...)
-
-				switch tt.name {
-				case "Cursor1":
-					e.GET("/", h.Cursor[int64]().OK(cursor))
-				case "Offset1":
-					e.GET("/", h.Offset().OKWithTotal(list))
-				default:
-					e.GET("/", h.Page().OKWithTotal(list))
-				}
+		for _, format := range formats {
+			b.Run(tt.name+"/"+format.name, func(b *testing.B) {
+				e, h := makeApp(b, format.opts...)
+				e.GET("/", tt.build(h, items))
 
 				req := httptest.NewRequest(http.MethodGet, "/?limit=20", nil)
 				w := httptest.NewRecorder()
 				reset := makeBenchmarkReset(req, w)
 				e.ServeHTTP(w, req)
 				body := strings.TrimSpace(w.Body.String())
-				if mode == "Raw" {
+				if format.isRaw {
 					body = `{"data":` + body + "}"
 				}
 
